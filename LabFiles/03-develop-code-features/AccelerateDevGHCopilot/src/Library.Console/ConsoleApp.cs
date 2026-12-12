@@ -273,7 +273,9 @@ public class ConsoleApp
             return ConsoleState.PatronDetails;
         }
 
-        var item = items.FirstOrDefault(i => i.BookId == book.Id);
+        var item = items.FirstOrDefault(i => i.BookId == book.Id &&
+            !loans.Any(l => l.BookItemId == i.Id && l.ReturnDate == null))
+            ?? items.FirstOrDefault(i => i.BookId == book.Id);
         if (item is null)
         {
             Console.WriteLine($"No copy of {book.Title} is registered.");
