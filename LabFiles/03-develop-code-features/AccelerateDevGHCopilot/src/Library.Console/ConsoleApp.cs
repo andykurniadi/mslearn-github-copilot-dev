@@ -287,7 +287,7 @@ public class ConsoleApp
         }
         else
         {
-            Console.WriteLine($"{book.Title} is on loan to another patron. The return due date is {loan.DueDate}");
+            Console.WriteLine($"{book.Title} is on loan. The return due date is {loan.DueDate}");
         }
 
         return ConsoleState.PatronDetails;
