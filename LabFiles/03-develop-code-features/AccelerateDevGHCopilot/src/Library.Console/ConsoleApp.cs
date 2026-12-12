@@ -2,6 +2,7 @@
 using Library.ApplicationCore.Entities;
 using Library.ApplicationCore.Enums;
 using Library.Console;
+using Library.Infrastructure.Data;
 
 public class ConsoleApp
 {
@@ -16,13 +17,15 @@ public class ConsoleApp
     ILoanRepository _loanRepository;
     ILoanService _loanService;
     IPatronService _patronService;
+    readonly JsonData _jsonData;
 
-    public ConsoleApp(ILoanService loanService, IPatronService patronService, IPatronRepository patronRepository, ILoanRepository loanRepository)
+    public ConsoleApp(ILoanService loanService, IPatronService patronService, IPatronRepository patronRepository, ILoanRepository loanRepository, JsonData jsonData)
     {
         _patronRepository = patronRepository;
         _loanRepository = loanRepository;
         _loanService = loanService;
         _patronService = patronService;
+        _jsonData = jsonData;
     }
 
     public async Task Run()
@@ -43,6 +46,8 @@ public class ConsoleApp
                 case ConsoleState.LoanDetails:
                     _currentState = await LoanDetails();
                     break;
+                case ConsoleState.Quit:
+                    return;
             }
         }
     }
@@ -139,6 +144,7 @@ public class ConsoleApp
                 "m" when options.HasFlag(CommonActions.RenewPatronMembership) => CommonActions.RenewPatronMembership,
                 "e" when options.HasFlag(CommonActions.ExtendLoanedBook) => CommonActions.ExtendLoanedBook,
                 "r" when options.HasFlag(CommonActions.ReturnLoanedBook) => CommonActions.ReturnLoanedBook,
+                "b" when options.HasFlag(CommonActions.SearchBooks) => CommonActions.SearchBooks,
                 _ when int.TryParse(userInput, out optionNumber) => CommonActions.Select,
                 _ => CommonActions.Repeat
             };
@@ -170,6 +176,10 @@ public class ConsoleApp
         {
             Console.WriteLine(" - \"s\" for new search");
         }
+        if (options.HasFlag(CommonActions.SearchBooks))
+        {
+            Console.WriteLine(" - \"b\" to check for book availability");
+        }
         if (options.HasFlag(CommonActions.Quit))
         {
             Console.WriteLine(" - \"q\" to quit");
@@ -193,7 +203,7 @@ public class ConsoleApp
             loanNumber++;
         }
 
-        CommonActions options = CommonActions.SearchPatrons | CommonActions.Quit | CommonActions.Select | CommonActions.RenewPatronMembership;
+        CommonActions options = CommonActions.SearchPatrons | CommonActions.SearchBooks | CommonActions.Quit | CommonActions.Select | CommonActions.RenewPatronMembership;
         CommonActions action = ReadInputOptions(options, out int selectedLoanNumber);
         if (action == CommonActions.Select)
         {
@@ -217,6 +227,10 @@ public class ConsoleApp
         {
             return ConsoleState.PatronSearch;
         }
+        else if (action == CommonActions.SearchBooks)
+        {
+            return await SearchBooks();
+        }
         else if (action == CommonActions.RenewPatronMembership)
         {
             var status = await _patronService.RenewMembership(selectedPatronDetails.Id);
@@ -227,6 +241,56 @@ public class ConsoleApp
         }
 
         throw new InvalidOperationException("An input option is not handled.");
+    }
+
+    async Task<ConsoleState> SearchBooks()
+    {
+        string? bookTitle;
+        do
+        {
+            Console.Write("Enter a book title to search for: ");
+            bookTitle = await Console.In.ReadLineAsync();
+            if (bookTitle is null)
+            {
+                throw new EndOfStreamException("Unable to read a book title from console input.");
+            }
+            if (string.IsNullOrWhiteSpace(bookTitle))
+            {
+                Console.WriteLine("Please enter a book title.");
+            }
+        } while (string.IsNullOrWhiteSpace(bookTitle));
+
+        await _jsonData.EnsureDataLoaded();
+        var books = _jsonData.Books ?? throw new InvalidOperationException("Books data is missing.");
+        var items = _jsonData.BookItems ?? throw new InvalidOperationException("Book items data is missing.");
+        var loans = _jsonData.Loans ?? throw new InvalidOperationException("Loans data is missing.");
+
+        var book = books.FirstOrDefault(b =>
+            string.Equals(b.Title, bookTitle.Trim(), StringComparison.OrdinalIgnoreCase));
+        if (book is null)
+        {
+            Console.WriteLine("No matching book found.");
+            return ConsoleState.PatronDetails;
+        }
+
+        var item = items.FirstOrDefault(i => i.BookId == book.Id);
+        if (item is null)
+        {
+            Console.WriteLine($"No copy of {book.Title} is registered.");
+            return ConsoleState.PatronDetails;
+        }
+
+        var loan = loans.FirstOrDefault(l => l.BookItemId == item.Id && l.ReturnDate == null);
+        if (loan is null)
+        {
+            Console.WriteLine($"{book.Title} is available for loan");
+        }
+        else
+        {
+            Console.WriteLine($"{book.Title} is on loan to another patron. The return due date is {loan.DueDate}");
+        }
+
+        return ConsoleState.PatronDetails;
     }
 
     async Task<ConsoleState> LoanDetails()
