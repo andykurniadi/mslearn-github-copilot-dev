@@ -165,3 +165,4 @@ junit-*.xml
 
 # Pyright type checker
 .pyrightcache/
+.dotnet/*
